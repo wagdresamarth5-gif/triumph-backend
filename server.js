@@ -1,7 +1,6 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const nodemailer = require('nodemailer');
 const app = express();
 app.use(cors());
 app.use(express.json({limit:'2mb'}));
@@ -23,40 +22,41 @@ const Booking = mongoose.model('Booking', new mongoose.Schema({
   status:String, created:String
 },{strict:false}));
 
-// ===== EMAIL OTP SETUP - BREVO =====
+// ===== EMAIL OTP - BREVO API =====
 const otps = {};
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST || 'smtp-relay.brevo.com',
-  port: Number(process.env.SMTP_PORT || 587),
-  secure: false,
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS
-  },
-  connectionTimeout: 10000,
-  greetingTimeout: 10000,
-  socketTimeout: 15000
-});
 
-// Send OTP
+async function sendOtpEmail(toEmail, otp) {
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {
+      'accept': 'application/json',
+      'api-key': process.env.BREVO_API_KEY,
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({
+      sender: { name: 'Triumph Games', email: process.env.BREVO_FROM },
+      to: [{ email: toEmail }],
+      subject: 'Triumph Games - Your Booking OTP is ' + otp,
+      htmlContent: '<div style="font-family:sans-serif;padding:20px"><h2>Triumph Games</h2><p>Your booking OTP is:</p><h1 style="letter-spacing:5px;color:#C9A227">' + otp + '</h1><p>Valid for 5 minutes. Do not share this code.</p></div>'
+    })
+  });
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error('Brevo: ' + res.status + ' ' + t);
+  }
+}
+
 app.post('/api/send-otp', async (req, res) => {
   const { email } = req.body;
   if(!email || !email.includes('@')) return res.json({ok:false, error:'Invalid email'});
   const otp = Math.floor(100000 + Math.random()*900000).toString();
   otps[email] = { otp, time: Date.now() };
   try {
-    await transporter.sendMail({
-      from: '"Triumph Games" <' + (process.env.SMTP_FROM || process.env.SMTP_USER) + '>',
-      to: email,
-      subject: 'Triumph Games - Your Booking OTP is ' + otp,
-      text: 'Your OTP for Triumph Games booking is: ' + otp + '. Valid for 5 minutes. Please do not share this code.',
-      html: '<div style="font-family:sans-serif;padding:20px"><h2>Triumph Games</h2><p>Your booking OTP is:</p><h1 style="letter-spacing:5px;color:#C9A227">' + otp + '</h1><p>Valid for 5 minutes. Do not share this code.</p></div>'
-    });
+    await sendOtpEmail(email, otp);
     res.json({ok:true});
   } catch(e){ console.log('OTP Mail Error:', e.message); res.json({ok:false, error: e.message}) }
 });
 
-// Verify OTP
 app.post('/api/verify-otp', (req,res)=>{
   const { email, otp } = req.body;
   const saved = otps[email];
@@ -66,23 +66,19 @@ app.post('/api/verify-otp', (req,res)=>{
   } else res.json({ok:false});
 });
 
-// Games
 app.get('/api/games', async (req,res)=>{ res.json(await Game.find().sort({_id:1})); });
 app.post('/api/games', async (req,res)=>{ const g = new Game(req.body); await g.save(); res.json(g); });
 app.put('/api/games/:id', async (req,res)=>{ res.json(await Game.findByIdAndUpdate(req.params.id, req.body, {new:true})); });
 app.delete('/api/games/:id', async (req,res)=>{ await Game.findByIdAndDelete(req.params.id); res.json({ok:true}); });
 
-// Settings
 app.get('/api/settings', async (req,res)=>{ let s = await Setting.findOne(); if(!s){ s = await new Setting({email:'yourbusiness@email.com', areas:'Loni Kalbhor, Hadapsar, Fatima Nagar', upi:'yourupi@bank', adminPass:'triumph123'}).save(); } res.json(s); });
 app.post('/api/settings', async (req,res)=>{ let s = await Setting.findOne(); if(s) Object.assign(s, req.body); else s = new Setting(req.body); await s.save(); res.json(s); });
 
-// Bookings
 app.get('/api/bookings', async (req,res)=>{ res.json(await Booking.find().sort({created:-1})); });
 app.post('/api/bookings', async (req,res)=>{ const b = new Booking(req.body); await b.save(); res.json(b); });
 app.put('/api/bookings/:id', async (req,res)=>{ res.json(await Booking.findOneAndUpdate({id:req.params.id}, req.body, {new:true})); });
 app.delete('/api/bookings/:id', async (req,res)=>{ await Booking.findOneAndDelete({id:req.params.id}); res.json({ok:true}); });
 
 app.get('/', (req,res)=> res.send('Triumph Backend Running'));
-
 const PORT = process.env.PORT || 10000;
 app.listen(PORT, ()=> console.log('Running on '+PORT));

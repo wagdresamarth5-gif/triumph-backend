@@ -23,11 +23,19 @@ const Booking = mongoose.model('Booking', new mongoose.Schema({
   status:String, created:String
 },{strict:false}));
 
-// ===== EMAIL OTP SETUP =====
+// ===== EMAIL OTP SETUP - BREVO =====
 const otps = {};
 const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_PASS }
+  host: process.env.SMTP_HOST || 'smtp-relay.brevo.com',
+  port: Number(process.env.SMTP_PORT || 587),
+  secure: false,
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS
+  },
+  connectionTimeout: 10000,
+  greetingTimeout: 10000,
+  socketTimeout: 15000
 });
 
 // Send OTP
@@ -38,7 +46,7 @@ app.post('/api/send-otp', async (req, res) => {
   otps[email] = { otp, time: Date.now() };
   try {
     await transporter.sendMail({
-      from: process.env.GMAIL_USER,
+      from: '"Triumph Games" <' + (process.env.SMTP_FROM || process.env.SMTP_USER) + '>',
       to: email,
       subject: 'Triumph Games - Your Booking OTP is ' + otp,
       text: 'Your OTP for Triumph Games booking is: ' + otp + '. Valid for 5 minutes. Please do not share this code.',

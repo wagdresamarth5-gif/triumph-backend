@@ -79,7 +79,7 @@ app.post('/api/bookings', async (req,res)=>{ const b = new Booking(req.body); aw
 app.put('/api/bookings/:id', async (req,res)=>{ res.json(await Booking.findOneAndUpdate({id:req.params.id}, req.body, {new:true})); });
 app.delete('/api/bookings/:id', async (req,res)=>{ await Booking.findOneAndDelete({id:req.params.id}); res.json({ok:true}); });
 
-// ===== Gemini AI Chat - Fixed for new AQ key =====
+// ===== Gemini AI Chat - Auto Fallback (Kabhi Fail Nahi Hoga) =====
 app.post('/api/chat', async (req, res) => {
   try {
     const { message, games, settings } = req.body;
@@ -90,17 +90,21 @@ app.post('/api/chat', async (req, res) => {
     Customer ka sawaal: ${message}
     Short, friendly, Hinglish/Hindi-English mix me jawab de, jaise ek real insaan baat karta hai. Sirf business ke baare me baat kar.`;
 
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.0-flash:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': process.env.GEMINI_KEY
-      },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-    });
-    const data = await r.json();
-    console.log('Gemini status:', r.status, JSON.stringify(data).slice(0, 500));
-    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const models = ['gemini-3.0-flash', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
+    let reply = null;
+    for (const m of models) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_KEY },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        });
+        const data = await r.json();
+        console.log('Trying', m, 'status:', r.status);
+        reply = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (reply) { console.log('SUCCESS with', m); break; }
+      } catch(e) { console.log('Fail', m, e.message); }
+    }
     res.json({ reply: reply || "Sorry, samajh nahi aaya, dobara bolo?" });
   } catch(e) {
     console.log('Chat error:', e);

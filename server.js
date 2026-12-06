@@ -79,14 +79,14 @@ app.post('/api/bookings', async (req,res)=>{ const b = new Booking(req.body); aw
 app.put('/api/bookings/:id', async (req,res)=>{ res.json(await Booking.findOneAndUpdate({id:req.params.id}, req.body, {new:true})); });
 app.delete('/api/bookings/:id', async (req,res)=>{ await Booking.findOneAndDelete({id:req.params.id}); res.json({ok:true}); });
 
-// ===== Groq AI Chat + Smart Local Fallback - Kabhi Fail Nahi Hoga =====
+// ===== Groq AI Chat + Smart Local Fallback - English Version =====
 app.post('/api/chat', async (req, res) => {
   try {
     const { message, games, settings } = req.body;
     const msg = (message || '').toLowerCase();
     const list = games || [];
 
-    // --- 1. SMART LOCAL ANSWER (AI ke bina bhi chalega) ---
+    // --- 1. SMART LOCAL ANSWER (Works even without AI) ---
     const findGame = list.find(g => {
       const n = (g.name || '').toLowerCase();
       const first = n.split(' ')[0];
@@ -95,32 +95,34 @@ app.post('/api/chat', async (req, res) => {
     let localReply = null;
 
     if (findGame) {
-      localReply = `${findGame.name} - Rent: Rs.${findGame.price}/day, Deposit: Rs.${findGame.deposit} (refundable). Available hai! Book karne ke liye upar Book Now dabao.`;
-    } else if (msg.includes('price') || msg.includes('rate') || msg.includes('kitne') || msg.includes('rent') || msg.includes('kiraya') || msg.includes('charge') || msg.includes('cost') || msg.includes('saste') || msg.includes('list')) {
-      localReply = `Hamare popular games:\n` + list.slice(0, 6).map(g => `${g.name} - Rent Rs.${g.price}, Deposit Rs.${g.deposit}`).join('\n') + `\nKis game ka price chahiye? Naam batao.`;
+      localReply = `${findGame.name} - Rent: Rs.${findGame.price}/day, Deposit: Rs.${findGame.deposit} (refundable). It is available! Press Book Now above to book it.`;
+    } else if (msg.includes('price') || msg.includes('rate') || msg.includes('rent') || msg.includes('charge') || msg.includes('cost') || msg.includes('cheap') || msg.includes('list') || msg.includes('how much')) {
+      localReply = `Our popular games:\n` + list.slice(0, 6).map(g => `${g.name} - Rent Rs.${g.price}, Deposit Rs.${g.deposit}`).join('\n') + `\nWhich game price do you want? Tell me the name.`;
     } else if (msg.includes('deposit')) {
-      localReply = `Deposit fully refundable hai! Game sahi salamat wapas karne pe pura deposit wapas mil jayega. Damage hua to uska paisa deposit se katega.`;
-    } else if (msg.includes('area') || msg.includes('deliver') || msg.includes('kaha') || msg.includes('location') || msg.includes('pune') || msg.includes('kab') || msg.includes('milega')) {
-      localReply = `Hum delivery karte hai: ${settings?.areas || 'Loni Kalbhor, Hadapsar, Fatima Nagar'} me. Timing 10 AM - 10 PM hai. Aaj hi book karo, kal mil jayega!`;
-    } else if (msg.includes('payment') || msg.includes('upi') || msg.includes('pay') || msg.includes('paise')) {
-      localReply = `Payment UPI se kar sakte ho: ${settings?.upi || 'yourupi@bank'}. Booking ke time rent + deposit pay karna hota hai.`;
-    } else if (msg.includes('hi') || msg.includes('hello') || msg.includes('hey') || msg.includes('namaste') || msg.includes('hii')) {
-      localReply = `Namaste! Triumph Games me welcome! Kaunsa game rent pe chahiye? Poker, Carrom, PS5 - sab available hai. Batao kya chahiye?`;
-    } else if (msg.includes('late') || msg.includes('return') || msg.includes('wapas')) {
-      localReply = `Late return pe Rs.100/day late fee lagta hai. Time pe return karne pe pura deposit wapas milega.`;
-    } else if (msg.includes('book') || msg.includes('booking') || msg.includes('kaise')) {
-      localReply = `Booking bahut easy hai! Game chuno > Book Now dabao > Date + Days chuno > Details bharo > OTP verify karo > Ho gaya! ID proof saath rakhna.`;
+      localReply = `Deposit is fully refundable! You will get the full deposit back when you return the game in good condition. If there is any damage, the amount will be deducted from the deposit.`;
+    } else if (msg.includes('area') || msg.includes('deliver') || msg.includes('location') || msg.includes('pune') || msg.includes('where') || msg.includes('available')) {
+      localReply = `We deliver in: ${settings?.areas || 'Loni Kalbhor, Hadapsar, Fatima Nagar'}. Timing is 10 AM - 10 PM. Book today and you can get it tomorrow!`;
+    } else if (msg.includes('payment') || msg.includes('upi') || msg.includes('pay')) {
+      localReply = `You can pay via UPI: ${settings?.upi || 'yourupi@bank'}. At the time of booking, you need to pay rent + deposit.`;
+    } else if (msg.includes('hi') || msg.includes('hello') || msg.includes('hey') || msg.includes('namaste')) {
+      localReply = `Hello! Welcome to Triumph Games! Which game do you want on rent? Poker, Carrom, PS5 - all are available. Tell me what you need?`;
+    } else if (msg.includes('late') || msg.includes('return')) {
+      localReply = `Late return charge is Rs.100/day. If you return on time, you will get your full deposit back.`;
+    } else if (msg.includes('book') || msg.includes('booking') || msg.includes('how to')) {
+      localReply = `Booking is very easy! Select a game > Press Book Now > Select Date + Days > Fill your details > Verify OTP > Done! Keep your ID proof ready.`;
     } else if (msg.includes('id') || msg.includes('proof') || msg.includes('document')) {
-      localReply = `Booking ke liye ID proof chahiye - Aadhar ya Driving License chalega. Delivery ke time dikhana hai.`;
+      localReply = `ID proof is required for booking - Aadhar or Driving License will work. You need to show it at the time of delivery.`;
+    } else if (msg.includes('cart')) {
+      localReply = `Yes! You can add multiple games to your Cart and book them together. Press Add to Cart on any game, then open the Cart to checkout. You can also increase quantity with + / - buttons.`;
     }
 
-    // --- 2. GROQ TRY KARO (3 models ek ke baad ek) ---
-    const prompt = `Tu Triumph Games ka helpful assistant hai, Pune me game rental business ke liye.
+    // --- 2. TRY GROQ (3 models one by one) ---
+    const prompt = `You are the helpful assistant for Triumph Games, a game rental business in Pune.
     Business info: Areas - ${settings?.areas || 'Loni Kalbhor, Hadapsar, Fatima Nagar'}, UPI - ${settings?.upi || 'yourupi@bank'}, Timing 10 AM - 10 PM.
     Games: ${JSON.stringify(list)}
-    Rules: Deposit refundable hai, ID proof chahiye, late fee Rs.100/day, damage deposit se katega.
-    Customer ka sawaal: ${message}
-    Short, friendly, Hinglish me jawab de, ** ka use mat kar. Sirf business ke baare me baat kar.`;
+    Rules: Deposit is refundable, ID proof is required, late fee Rs.100/day, damage will be deducted from deposit.
+    Customer question: ${message}
+    Reply in short, friendly, clear English, like a real human. Do not use **. Talk only about the business.`;
 
     const models = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
     for (const m of models) {
@@ -137,13 +139,13 @@ app.post('/api/chat', async (req, res) => {
       } catch(e) { console.log('Groq fail', m); }
     }
 
-    // --- 3. AI FAIL HO GAYA TO LOCAL JAWAB BHEJ DO ---
+    // --- 3. IF AI FAILS, SEND LOCAL REPLY ---
     if (localReply) return res.json({ reply: localReply });
-    return res.json({ reply: "Batao kaunsa game chahiye? Poker Set, Carrom, PS5 sab available hai. Price ya booking ke baare me pucho, mai bata dunga!" });
+    return res.json({ reply: "Tell me which game do you want? Poker Set, Carrom, PS5 - all are available. Ask me about price or booking, I will tell you!" });
 
   } catch(e) {
     console.log('Chat error:', e);
-    res.json({ reply: "Batao kaunsa game chahiye? Price, deposit ya delivery ke baare me pucho!" });
+    res.json({ reply: "Tell me which game do you want? Ask me about price, deposit or delivery!" });
   }
 });
 

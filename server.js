@@ -79,24 +79,35 @@ app.post('/api/bookings', async (req,res)=>{ const b = new Booking(req.body); aw
 app.put('/api/bookings/:id', async (req,res)=>{ res.json(await Booking.findOneAndUpdate({id:req.params.id}, req.body, {new:true})); });
 app.delete('/api/bookings/:id', async (req,res)=>{ await Booking.findOneAndDelete({id:req.params.id}); res.json({ok:true}); });
 
+// ===== Gemini AI Chat - Fixed for new AQ key =====
+app.post('/api/chat', async (req, res) => {
+  try {
+    const { message, games, settings } = req.body;
+    const prompt = `Tu Triumph Games ka helpful assistant hai, Pune me game rental business ke liye.
+    Business info: Areas - ${settings?.areas || 'Loni Kalbhor, Hadapsar, Fatima Nagar'}, UPI - ${settings?.upi || 'yourupi@bank'}, Timing 10 AM - 10 PM.
+    Games: ${JSON.stringify(games || [])}
+    Rules: Deposit refundable hai, ID proof chahiye, late fee ₹100/day, damage deposit se katega.
+    Customer ka sawaal: ${message}
+    Short, friendly, Hinglish/Hindi-English mix me jawab de, jaise ek real insaan baat karta hai. Sirf business ke baare me baat kar.`;
+
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': process.env.GEMINI_KEY
+      },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+    });
+    const data = await r.json();
+    console.log('Gemini status:', r.status, JSON.stringify(data).slice(0, 500));
+    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    res.json({ reply: reply || "Sorry, samajh nahi aaya, dobara bolo?" });
+  } catch(e) {
+    console.log('Chat error:', e);
+    res.json({ reply: "Server busy hai, thodi der me try karo ya Talk to support dabao." });
+  }
+});
+
 app.get('/', (req,res)=> res.send('Triumph Backend Running'));
 const PORT = process.env.PORT || 10000;
 app.listen(PORT, ()=> console.log('Running on '+PORT));
-// Gemini Free API - AI Chat
-app.post('/api/chat', async (req, res) => {
-  const { message, games, settings } = req.body;
-  const prompt = `Tu Triumph Games ka helpful assistant hai, Pune me game rental business ke liye.
-  Business info: Areas - ${settings.areas}, UPI - ${settings.upi}, Timing 10 AM - 10 PM.
-  Games: ${JSON.stringify(games)}
-  Rules: Deposit refundable hai, ID proof chahiye, late fee ₹100/day, damage deposit se katega.
-  Customer ka sawaal: ${message}
-  Short, friendly, Hinglish/Hindi-English mix me jawab de, jaise ek real insaan baat karta hai. Sirf business ke baare me baat kar.`;
-
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_KEY}`, {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-  });
-  const data = await r.json();
-  res.json({ reply: data.candidates?.[0]?.content?.parts?.[0]?.text || "Sorry, samajh nahi aaya, dobara bolo?" });
-});

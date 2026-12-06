@@ -90,7 +90,7 @@ app.post('/api/chat', async (req, res) => {
     Customer ka sawaal: ${message}
     Short, friendly, Hinglish/Hindi-English mix me jawab de, jaise ek real insaan baat karta hai. Sirf business ke baare me baat kar.`;
 
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent`, {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.0-flash:generateContent`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

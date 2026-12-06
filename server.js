@@ -82,3 +82,21 @@ app.delete('/api/bookings/:id', async (req,res)=>{ await Booking.findOneAndDelet
 app.get('/', (req,res)=> res.send('Triumph Backend Running'));
 const PORT = process.env.PORT || 10000;
 app.listen(PORT, ()=> console.log('Running on '+PORT));
+// Gemini Free API - AI Chat
+app.post('/api/chat', async (req, res) => {
+  const { message, games, settings } = req.body;
+  const prompt = `Tu Triumph Games ka helpful assistant hai, Pune me game rental business ke liye.
+  Business info: Areas - ${settings.areas}, UPI - ${settings.upi}, Timing 10 AM - 10 PM.
+  Games: ${JSON.stringify(games)}
+  Rules: Deposit refundable hai, ID proof chahiye, late fee ₹100/day, damage deposit se katega.
+  Customer ka sawaal: ${message}
+  Short, friendly, Hinglish/Hindi-English mix me jawab de, jaise ek real insaan baat karta hai. Sirf business ke baare me baat kar.`;
+
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_KEY}`, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+  });
+  const data = await r.json();
+  res.json({ reply: data.candidates?.[0]?.content?.parts?.[0]?.text || "Sorry, samajh nahi aaya, dobara bolo?" });
+});

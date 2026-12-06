@@ -79,37 +79,71 @@ app.post('/api/bookings', async (req,res)=>{ const b = new Booking(req.body); aw
 app.put('/api/bookings/:id', async (req,res)=>{ res.json(await Booking.findOneAndUpdate({id:req.params.id}, req.body, {new:true})); });
 app.delete('/api/bookings/:id', async (req,res)=>{ await Booking.findOneAndDelete({id:req.params.id}); res.json({ok:true}); });
 
-// ===== Groq AI Chat - 100% Free & Working =====
+// ===== Groq AI Chat + Smart Local Fallback - Kabhi Fail Nahi Hoga =====
 app.post('/api/chat', async (req, res) => {
   try {
     const { message, games, settings } = req.body;
+    const msg = (message || '').toLowerCase();
+    const list = games || [];
+
+    // --- 1. SMART LOCAL ANSWER (AI ke bina bhi chalega) ---
+    const findGame = list.find(g => {
+      const n = (g.name || '').toLowerCase();
+      const first = n.split(' ')[0];
+      return msg.includes(n) || (first.length > 2 && msg.includes(first));
+    });
+    let localReply = null;
+
+    if (findGame) {
+      localReply = `${findGame.name} - Rent: Rs.${findGame.price}/day, Deposit: Rs.${findGame.deposit} (refundable). Available hai! Book karne ke liye upar Book Now dabao.`;
+    } else if (msg.includes('price') || msg.includes('rate') || msg.includes('kitne') || msg.includes('rent') || msg.includes('kiraya') || msg.includes('charge') || msg.includes('cost') || msg.includes('saste') || msg.includes('list')) {
+      localReply = `Hamare popular games:\n` + list.slice(0, 6).map(g => `${g.name} - Rent Rs.${g.price}, Deposit Rs.${g.deposit}`).join('\n') + `\nKis game ka price chahiye? Naam batao.`;
+    } else if (msg.includes('deposit')) {
+      localReply = `Deposit fully refundable hai! Game sahi salamat wapas karne pe pura deposit wapas mil jayega. Damage hua to uska paisa deposit se katega.`;
+    } else if (msg.includes('area') || msg.includes('deliver') || msg.includes('kaha') || msg.includes('location') || msg.includes('pune') || msg.includes('kab') || msg.includes('milega')) {
+      localReply = `Hum delivery karte hai: ${settings?.areas || 'Loni Kalbhor, Hadapsar, Fatima Nagar'} me. Timing 10 AM - 10 PM hai. Aaj hi book karo, kal mil jayega!`;
+    } else if (msg.includes('payment') || msg.includes('upi') || msg.includes('pay') || msg.includes('paise')) {
+      localReply = `Payment UPI se kar sakte ho: ${settings?.upi || 'yourupi@bank'}. Booking ke time rent + deposit pay karna hota hai.`;
+    } else if (msg.includes('hi') || msg.includes('hello') || msg.includes('hey') || msg.includes('namaste') || msg.includes('hii')) {
+      localReply = `Namaste! Triumph Games me welcome! Kaunsa game rent pe chahiye? Poker, Carrom, PS5 - sab available hai. Batao kya chahiye?`;
+    } else if (msg.includes('late') || msg.includes('return') || msg.includes('wapas')) {
+      localReply = `Late return pe Rs.100/day late fee lagta hai. Time pe return karne pe pura deposit wapas milega.`;
+    } else if (msg.includes('book') || msg.includes('booking') || msg.includes('kaise')) {
+      localReply = `Booking bahut easy hai! Game chuno > Book Now dabao > Date + Days chuno > Details bharo > OTP verify karo > Ho gaya! ID proof saath rakhna.`;
+    } else if (msg.includes('id') || msg.includes('proof') || msg.includes('document')) {
+      localReply = `Booking ke liye ID proof chahiye - Aadhar ya Driving License chalega. Delivery ke time dikhana hai.`;
+    }
+
+    // --- 2. GROQ TRY KARO (3 models ek ke baad ek) ---
     const prompt = `Tu Triumph Games ka helpful assistant hai, Pune me game rental business ke liye.
     Business info: Areas - ${settings?.areas || 'Loni Kalbhor, Hadapsar, Fatima Nagar'}, UPI - ${settings?.upi || 'yourupi@bank'}, Timing 10 AM - 10 PM.
-    Games: ${JSON.stringify(games || [])}
-    Rules: Deposit refundable hai, ID proof chahiye, late fee ₹100/day, damage deposit se katega.
+    Games: ${JSON.stringify(list)}
+    Rules: Deposit refundable hai, ID proof chahiye, late fee Rs.100/day, damage deposit se katega.
     Customer ka sawaal: ${message}
-    Short, friendly, Hinglish/Hindi-English mix me jawab de, jaise ek real insaan baat karta hai. Sirf business ke baare me baat kar.`;
+    Short, friendly, Hinglish me jawab de, ** ka use mat kar. Sirf business ke baare me baat kar.`;
 
-    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.GROQ_API_KEY}`
-      },
-      body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0.7,
-        max_tokens: 300
-      })
-    });
-    const data = await r.json();
-    console.log('Groq status:', r.status, JSON.stringify(data).slice(0, 300));
-    const reply = data.choices?.[0]?.message?.content;
-    res.json({ reply: reply || "Sorry, samajh nahi aaya, dobara bolo?" });
+    const models = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+    for (const m of models) {
+      try {
+        const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${process.env.GROQ_API_KEY}` },
+          body: JSON.stringify({ model: m, messages: [{ role: 'user', content: prompt }], temperature: 0.7, max_tokens: 300 })
+        });
+        const data = await r.json();
+        console.log('Groq trying', m, 'status:', r.status);
+        const reply = data.choices?.[0]?.message?.content;
+        if (reply) return res.json({ reply: reply.replace(/\*\*/g, '') });
+      } catch(e) { console.log('Groq fail', m); }
+    }
+
+    // --- 3. AI FAIL HO GAYA TO LOCAL JAWAB BHEJ DO ---
+    if (localReply) return res.json({ reply: localReply });
+    return res.json({ reply: "Batao kaunsa game chahiye? Poker Set, Carrom, PS5 sab available hai. Price ya booking ke baare me pucho, mai bata dunga!" });
+
   } catch(e) {
     console.log('Chat error:', e);
-    res.json({ reply: "Server busy hai, thodi der me try karo ya Talk to support dabao." });
+    res.json({ reply: "Batao kaunsa game chahiye? Price, deposit ya delivery ke baare me pucho!" });
   }
 });
 

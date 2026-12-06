@@ -79,7 +79,7 @@ app.post('/api/bookings', async (req,res)=>{ const b = new Booking(req.body); aw
 app.put('/api/bookings/:id', async (req,res)=>{ res.json(await Booking.findOneAndUpdate({id:req.params.id}, req.body, {new:true})); });
 app.delete('/api/bookings/:id', async (req,res)=>{ await Booking.findOneAndDelete({id:req.params.id}); res.json({ok:true}); });
 
-// ===== Gemini AI Chat - Auto Fallback (Kabhi Fail Nahi Hoga) =====
+// ===== Groq AI Chat - 100% Free & Working =====
 app.post('/api/chat', async (req, res) => {
   try {
     const { message, games, settings } = req.body;
@@ -90,21 +90,22 @@ app.post('/api/chat', async (req, res) => {
     Customer ka sawaal: ${message}
     Short, friendly, Hinglish/Hindi-English mix me jawab de, jaise ek real insaan baat karta hai. Sirf business ke baare me baat kar.`;
 
-    const models = ['gemini-3.0-flash', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
-    let reply = null;
-    for (const m of models) {
-      try {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_KEY },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-        });
-        const data = await r.json();
-        console.log('Trying', m, 'status:', r.status);
-        reply = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (reply) { console.log('SUCCESS with', m); break; }
-      } catch(e) { console.log('Fail', m, e.message); }
-    }
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${process.env.GROQ_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.7,
+        max_tokens: 300
+      })
+    });
+    const data = await r.json();
+    console.log('Groq status:', r.status, JSON.stringify(data).slice(0, 300));
+    const reply = data.choices?.[0]?.message?.content;
     res.json({ reply: reply || "Sorry, samajh nahi aaya, dobara bolo?" });
   } catch(e) {
     console.log('Chat error:', e);
